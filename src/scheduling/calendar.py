@@ -24,6 +24,7 @@ async def find_available_slots(
     preferred_time: str | None,
     db: AsyncSession,
     days_ahead: int = 7,
+    skip_locked: bool = False,
 ) -> list[dict]:
     """
     Find available appointment slots for the next `days_ahead` days.
@@ -52,7 +53,7 @@ async def find_available_slots(
     start_date = today + timedelta(days=1)
     end_date = today + timedelta(days=days_ahead)
 
-    result = await db.execute(
+    taken_query = (
         select(appointments.c.appointment_date, appointments.c.appointment_time).where(
             and_(
                 appointments.c.clinic_id == clinic_id,
@@ -68,6 +69,11 @@ async def find_available_slots(
             )
         )
     )
+
+    if skip_locked:
+        taken_query = taken_query.with_for_update(skip_locked=True)
+
+    result = await db.execute(taken_query)
     taken = {(row.appointment_date, row.appointment_time) for row in result.all()}
 
     # 3. Filter out taken slots

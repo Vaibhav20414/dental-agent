@@ -154,12 +154,14 @@ async def _handle_suggest_appointment(
     result = await db.execute(select(leads.c.procedure_interest).where(leads.c.id == lead_id))
     procedure = result.scalar_one_or_none() or "implant"
 
+    # Use with_for_update(skip_locked=True) inside find_available_slots to prevent double-booking races
     available = await find_available_slots(
         clinic_id=clinic_id,
         clinic_slots=clinic.get("available_slots", {}),
         preferred_day=preferred_day,
         preferred_time=preferred_time,
         db=db,
+        skip_locked=True,
     )
 
     if not available:
@@ -201,6 +203,26 @@ async def _handle_confirm_appointment(
     notes = inp.get("notes")
     now = datetime.now(timezone.utc)
 
+    # Atomically check the slot is still in "suggested" status using SELECT FOR UPDATE
+    slot_result = await db.execute(
+        select(
+            appointments.c.id,
+            appointments.c.status,
+            appointments.c.appointment_date,
+            appointments.c.appointment_time,
+        )
+        .where(appointments.c.id == slot_id)
+        .with_for_update()
+    )
+    slot_row = slot_result.one_or_none()
+
+    if slot_row is None:
+        return {"status": "error", "reason": "slot_not_found"}
+
+    if slot_row.status != "suggested":
+        await db.rollback()
+        return {"status": "error", "reason": "slot_already_taken", "slot_status": slot_row.status}
+
     # Confirm the chosen slot
     await db.execute(
         update(appointments)
@@ -229,13 +251,6 @@ async def _handle_confirm_appointment(
         )
     )
 
-    # Fetch confirmed appointment details
-    result = await db.execute(
-        select(appointments.c.appointment_date, appointments.c.appointment_time)
-        .where(appointments.c.id == slot_id)
-    )
-    row = result.one()
-
     # Get lead's estimated value for revenue attribution
     lead_result = await db.execute(select(leads.c.estimated_value_inr).where(leads.c.id == lead_id))
     revenue = lead_result.scalar_one_or_none() or 0
@@ -249,8 +264,8 @@ async def _handle_confirm_appointment(
 
     return {
         "status": "confirmed",
-        "date": row.appointment_date.isoformat(),
-        "time": row.appointment_time.strftime("%H:%M"),
+        "date": slot_row.appointment_date.isoformat(),
+        "time": slot_row.appointment_time.strftime("%H:%M"),
         "address": clinic["address"],
     }
 

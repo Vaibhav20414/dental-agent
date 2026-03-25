@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dental Agent — Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .skeleton { background: linear-gradient(90deg, #1f2937 25%, #374151 50%, #1f2937 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    .badge { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.025em; }
+  </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen flex">
+
+  <!-- Sidebar -->
+  <aside class="w-60 min-h-screen bg-gray-900 border-r border-gray-800 flex flex-col flex-shrink-0">
+    <div class="px-6 py-5 border-b border-gray-800">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-sm">D</div>
+        <span class="font-semibold text-white text-sm">Dental Agent</span>
+      </div>
+    </div>
+    <nav class="flex-1 px-3 py-4 space-y-1">
+      <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-indigo-600/20 text-indigo-400 text-sm font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        Overview
+      </a>
+      <a href="#leads-table" class="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 text-sm font-medium transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        Leads
+      </a>
+    </nav>
+    <div class="px-4 py-4 border-t border-gray-800">
+      <p class="text-xs text-gray-600">Auto-refreshes every 30s</p>
+    </div>
+  </aside>
+
+  <!-- Main content -->
+  <main class="flex-1 min-h-screen overflow-auto">
+
+    <!-- Header -->
+    <header class="bg-gray-900 border-b border-gray-800 px-8 py-4 flex items-center justify-between sticky top-0 z-10">
+      <div>
+        <h1 class="text-lg font-semibold text-white">Consultation Analytics</h1>
+        <p class="text-xs text-gray-500 mt-0.5">Real-time lead & booking performance</p>
+      </div>
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-2">
+          <label for="clinic-select" class="text-sm text-gray-400">Clinic</label>
+          <select id="clinic-select" class="bg-gray-800 border border-gray-700 text-white text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">Loading...</option>
+          </select>
+        </div>
+        <div id="refresh-indicator" class="flex items-center gap-2 text-xs text-gray-500">
+          <div id="refresh-dot" class="w-2 h-2 rounded-full bg-green-500"></div>
+          <span id="last-refresh">Live</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="px-8 py-6 space-y-6">
+
+      <!-- KPI Cards -->
+      <div id="kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="skeleton h-28 rounded-xl"></div>
+        <div class="skeleton h-28 rounded-xl"></div>
+        <div class="skeleton h-28 rounded-xl"></div>
+        <div class="skeleton h-28 rounded-xl"></div>
+      </div>
+
+      <!-- Charts row -->
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+          <h2 class="text-sm font-semibold text-gray-300 mb-4">Leads &amp; Bookings — 30 Days</h2>
+          <div id="line-chart-container" class="h-52">
+            <div class="skeleton h-full rounded-lg"></div>
+          </div>
+        </div>
+        <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+          <h2 class="text-sm font-semibold text-gray-300 mb-4">Funnel Stages</h2>
+          <div id="funnel-chart-container" class="h-52">
+            <div class="skeleton h-full rounded-lg"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Leads table -->
+      <div id="leads-table" class="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-gray-800 flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-gray-300">Recent Leads</h2>
+          <span class="text-xs text-gray-500">Last 20</span>
+        </div>
+        <div id="leads-table-body">
+          <div class="p-6 space-y-3">
+            <div class="skeleton h-10 rounded-lg"></div>
+            <div class="skeleton h-10 rounded-lg"></div>
+            <div class="skeleton h-10 rounded-lg"></div>
+            <div class="skeleton h-10 rounded-lg"></div>
+            <div class="skeleton h-10 rounded-lg"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    // --- State ---
+    let lineChart = null;
+    let funnelChart = null;
+    let currentClinicId = null;
+    let refreshTimer = null;
+
+    // --- Funnel badge colours ---
+    const STAGE_COLORS = {
+      inquiry: 'bg-gray-700 text-gray-300',
+      qualified: 'bg-blue-900 text-blue-300',
+      appointment_suggested: 'bg-yellow-900 text-yellow-300',
+      booked: 'bg-green-900 text-green-300',
+      reminded: 'bg-purple-900 text-purple-300',
+      showed_up: 'bg-emerald-900 text-emerald-300',
+      no_show: 'bg-red-900 text-red-300',
+      cancelled: 'bg-red-900 text-red-300',
+    };
+
+    function stageBadge(stage) {
+      const cls = STAGE_COLORS[stage] || 'bg-gray-700 text-gray-300';
+      const label = stage.replace(/_/g, ' ');
+      return `<span class="badge ${cls}">${label}</span>`;
+    }
+
+    // --- Formatting ---
+    function formatINR(n) {
+      if (n === undefined || n === null) return '—';
+      return '₹' + n.toLocaleString('en-IN');
+    }
+
+    function convColor(pct) {
+      if (pct > 20) return 'text-green-400';
+      if (pct > 10) return 'text-yellow-400';
+      return 'text-red-400';
+    }
+
+    // --- KPI Cards ---
+    function renderKPIs(data) {
+      const kpis = data.kpis || {};
+      const totalLeads = kpis.total_leads || 0;
+      const booked = kpis.booked_appointments || 0;
+      const conv = kpis.conversion_rate_pct || 0;
+      const revenue = kpis.total_revenue_inr || 0;
+      const cc = convColor(conv);
+
+      const cards = [
+        {
+          label: 'Total Leads',
+          value: totalLeads.toLocaleString(),
+          sub: 'all time',
+          icon: '👥',
+          color: 'text-indigo-400',
+        },
+        {
+          label: 'Appointments Booked',
+          value: booked.toLocaleString(),
+          sub: totalLeads > 0 ? `${conv}% conversion` : 'no leads yet',
+          icon: '📅',
+          color: 'text-blue-400',
+        },
+        {
+          label: 'Conversion Rate',
+          value: `${conv}%`,
+          sub: booked > 0 ? `${booked} of ${totalLeads} leads` : 'no bookings yet',
+          icon: '📈',
+          color: cc,
+        },
+        {
+          label: 'Est. Revenue',
+          value: formatINR(revenue),
+          sub: 'booked leads',
+          icon: '💰',
+          color: 'text-emerald-400',
+        },
+      ];
+
+      document.getElementById('kpi-grid').innerHTML = cards.map(c => `
+        <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 flex flex-col gap-3 hover:border-gray-700 transition-colors">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-gray-400 uppercase tracking-wider">${c.label}</span>
+            <span class="text-xl">${c.icon}</span>
+          </div>
+          <div class="${c.color} text-3xl font-bold leading-none">${c.value}</div>
+          <div class="text-xs text-gray-500">${c.sub}</div>
+        </div>
+      `).join('');
+    }
+
+    // --- Line Chart ---
+    function renderLineChart(series) {
+      const container = document.getElementById('line-chart-container');
+      container.innerHTML = '<canvas id="line-chart"></canvas>';
+      const ctx = document.getElementById('line-chart').getContext('2d');
+
+      if (lineChart) { lineChart.destroy(); lineChart = null; }
+
+      const labels = series.map(d => {
+        const dt = new Date(d.date);
+        return dt.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+      });
+      const leadsData = series.map(d => d.leads);
+      const apptData = series.map(d => d.appointments);
+
+      lineChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Leads',
+              data: leadsData,
+              borderColor: '#6366f1',
+              backgroundColor: 'rgba(99,102,241,0.1)',
+              tension: 0.4,
+              fill: true,
+              pointRadius: 2,
+              borderWidth: 2,
+            },
+            {
+              label: 'Bookings',
+              data: apptData,
+              borderColor: '#10b981',
+              backgroundColor: 'rgba(16,185,129,0.1)',
+              tension: 0.4,
+              fill: true,
+              pointRadius: 2,
+              borderWidth: 2,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: '#9ca3af', boxWidth: 12, font: { size: 11 } } },
+            tooltip: { backgroundColor: '#111827', titleColor: '#f9fafb', bodyColor: '#d1d5db' },
+          },
+          scales: {
+            x: { ticks: { color: '#6b7280', maxTicksLimit: 8, font: { size: 10 } }, grid: { color: '#1f2937' } },
+            y: { ticks: { color: '#6b7280', font: { size: 10 } }, grid: { color: '#1f2937' } },
+          },
+        },
+      });
+    }
+
+    // --- Funnel Chart ---
+    function renderFunnelChart(stages) {
+      const container = document.getElementById('funnel-chart-container');
+      container.innerHTML = '<canvas id="funnel-chart"></canvas>';
+      const ctx = document.getElementById('funnel-chart').getContext('2d');
+
+      if (funnelChart) { funnelChart.destroy(); funnelChart = null; }
+
+      const labels = stages.map(s => s.label);
+      const counts = stages.map(s => s.count);
+      const colors = ['#6366f1','#3b82f6','#f59e0b','#10b981','#8b5cf6','#34d399'];
+
+      funnelChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Leads',
+            data: counts,
+            backgroundColor: colors.slice(0, labels.length),
+            borderRadius: 4,
+            borderSkipped: false,
+          }],
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: { backgroundColor: '#111827', titleColor: '#f9fafb', bodyColor: '#d1d5db' },
+          },
+          scales: {
+            x: { ticks: { color: '#6b7280', font: { size: 10 } }, grid: { color: '#1f2937' } },
+            y: { ticks: { color: '#9ca3af', font: { size: 11 } }, grid: { display: false } },
+          },
+        },
+      });
+    }
+
+    // --- Leads Table ---
+    function renderLeadsTable(leads) {
+      if (!leads || leads.length === 0) {
+        document.getElementById('leads-table-body').innerHTML =
+          '<div class="px-5 py-8 text-center text-gray-500 text-sm">No leads found for this clinic.</div>';
+        return;
+      }
+
+      const rows = leads.map(lead => {
+        const date = lead.created_at
+          ? new Date(lead.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+          : '—';
+        return `
+          <tr class="border-t border-gray-800 hover:bg-gray-800/50 transition-colors">
+            <td class="px-5 py-3 text-sm font-mono text-gray-300">${lead.phone}</td>
+            <td class="px-5 py-3 text-sm text-gray-300 capitalize">${lead.procedure || '—'}</td>
+            <td class="px-5 py-3">${stageBadge(lead.funnel_stage)}</td>
+            <td class="px-5 py-3 text-sm text-gray-500">${date}</td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('leads-table-body').innerHTML = `
+        <table class="w-full">
+          <thead>
+            <tr class="text-left">
+              <th class="px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Phone</th>
+              <th class="px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Procedure</th>
+              <th class="px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Stage</th>
+              <th class="px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    // --- Data loading ---
+    async function loadClinicData(clinicId) {
+      if (!clinicId) return;
+
+      try {
+        const [detailRes, funnelRes] = await Promise.all([
+          fetch(`/api/dashboard/clinic/${clinicId}`),
+          fetch(`/api/dashboard/funnel/${clinicId}`),
+        ]);
+
+        if (!detailRes.ok || !funnelRes.ok) {
+          throw new Error('Failed to fetch clinic data');
+        }
+
+        const detail = await detailRes.json();
+        const funnelData = await funnelRes.json();
+
+        renderKPIs(detail);
+        renderLineChart(detail.daily_series || []);
+        renderFunnelChart(funnelData.stages || []);
+        renderLeadsTable(detail.recent_leads || []);
+
+        // Update refresh indicator
+        const now = new Date();
+        document.getElementById('last-refresh').textContent =
+          'Updated ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      } catch (err) {
+        console.error('Error loading clinic data:', err);
+      }
+    }
+
+    async function loadOverview() {
+      try {
+        const res = await fetch('/api/dashboard/overview');
+        if (!res.ok) throw new Error('Failed to load overview');
+
+        const clinicList = await res.json();
+        const select = document.getElementById('clinic-select');
+
+        if (clinicList.length === 0) {
+          select.innerHTML = '<option value="">No clinics found</option>';
+          return;
+        }
+
+        select.innerHTML = clinicList.map(c =>
+          `<option value="${c.id}">${c.name} — ${c.doctor_name}</option>`
+        ).join('');
+
+        currentClinicId = clinicList[0].id;
+        select.value = currentClinicId;
+        await loadClinicData(currentClinicId);
+
+      } catch (err) {
+        console.error('Error loading overview:', err);
+        document.getElementById('clinic-select').innerHTML = '<option value="">Error loading</option>';
+      }
+    }
+
+    // --- Auto-refresh ---
+    function startAutoRefresh() {
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(() => {
+        if (currentClinicId) loadClinicData(currentClinicId);
+      }, 30000);
+    }
+
+    // --- Event listeners ---
+    document.getElementById('clinic-select').addEventListener('change', async (e) => {
+      currentClinicId = e.target.value;
+      if (currentClinicId) await loadClinicData(currentClinicId);
+    });
+
+    // --- Init ---
+    loadOverview().then(() => startAutoRefresh());
+  </script>
+</body>
+</html>

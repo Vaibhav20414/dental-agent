@@ -27,6 +27,7 @@ class AgentResponse:
     lead_id: uuid.UUID
     should_escalate: bool = False
     tool_calls_made: list | None = None
+    confidence_score: float = 0.0
 
 
 async def run_agent(lead_id: uuid.UUID, incoming_message: str, db: AsyncSession) -> AgentResponse:

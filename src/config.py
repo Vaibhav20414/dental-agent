@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     slack_signing_secret: str
     slack_bot_token: str
     app_base_url: str = "http://localhost:8000"
+    redis_url: str = "redis://localhost:6379/0"
 
     model_config = SettingsConfigDict(env_file=".env")
 

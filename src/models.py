@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -72,6 +73,7 @@ conversations = Table(
     Column("channel", String(20), server_default="whatsapp"),
     Column("approval_status", String(20), server_default="pending"),
     Column("approved_content", Text),
+    Column("confidence_score", Float, nullable=True),
     Column("created_at", DateTime(timezone=True), default=datetime.utcnow),
     Index("idx_conversations_lead", "lead_id", "created_at"),
 )
@@ -113,4 +115,13 @@ conversation_events = Table(
     Column("revenue_attributed_inr", Integer, server_default="0"),
     Column("created_at", DateTime(timezone=True), default=datetime.utcnow),
     Index("idx_events_clinic", "clinic_id", "created_at"),
+    Index("idx_events_clinic_created", "clinic_id", "created_at"),
+)
+
+processed_message_ids = Table(
+    "processed_message_ids",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("message_sid", String(64), unique=True, nullable=False),
+    Column("created_at", DateTime(timezone=True), default=datetime.utcnow),
 )
