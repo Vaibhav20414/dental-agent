@@ -11,6 +11,7 @@ from src.observability.metrics import (
     get_tool_metrics,
     get_revenue_metrics,
     get_daily_series,
+    get_sla_metrics,
 )
 
 router = APIRouter()
@@ -24,6 +25,7 @@ async def get_metrics(clinic_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
         tools = await get_tool_metrics(clinic_id, db)
         revenue = await get_revenue_metrics(clinic_id, db)
         daily = await get_daily_series(clinic_id, db)
+        sla = await get_sla_metrics(db)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -33,4 +35,5 @@ async def get_metrics(clinic_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
         "tool_events": tools,
         "revenue": revenue,
         "daily_series": daily,
+        "sla": sla,
     }

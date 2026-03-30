@@ -14,6 +14,7 @@ async def send_draft_for_approval(
     patient_message: str,
     agent_draft: str,
     lead_id: uuid.UUID,
+    trace_id: str | None = None,
 ) -> None:
     """Send an agent-drafted response to Slack for human approval."""
     blocks = [
@@ -31,6 +32,15 @@ async def send_draft_for_approval(
                 "type": "mrkdwn",
                 "text": f"*AI drafted:*\n{agent_draft}",
             },
+        },
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"trace_id: `{trace_id}`" if trace_id else f"lead_id: `{lead_id}`",
+                }
+            ],
         },
         {
             "type": "actions",
@@ -81,6 +91,7 @@ async def send_escalation_alert(
     phone_number: str,
     agent_text: str,
     lead_id: uuid.UUID,
+    trace_id: str | None = None,
 ) -> None:
     """Send an escalation notification to Slack (no approval buttons)."""
     blocks = [
@@ -94,6 +105,15 @@ async def send_escalation_alert(
                     f"*Last AI message:*\n{agent_text}"
                 ),
             },
+        },
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"trace_id: `{trace_id}`" if trace_id else f"lead_id: `{lead_id}`",
+                }
+            ],
         },
     ]
     await _post_to_slack(clinic, blocks, f"Escalation for {phone_number}")

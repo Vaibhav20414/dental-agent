@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models import leads, appointments, conversation_events
+from src.models import leads, appointments, conversation_events, celery_jobs
 
 
 async def get_funnel_metrics(clinic_id: uuid.UUID, db: AsyncSession) -> dict:
@@ -134,3 +134,56 @@ async def get_daily_series(
         })
 
     return series
+
+
+async def get_sla_metrics(db: AsyncSession, days: int = 7) -> dict:
+    """Job-level SLA metrics from celery_jobs: success rate, avg processing time, retry rate."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+
+    result = await db.execute(
+        select(
+            celery_jobs.c.status,
+            func.count(celery_jobs.c.id).label("count"),
+            func.avg(
+                func.extract(
+                    "epoch",
+                    celery_jobs.c.completed_at - celery_jobs.c.started_at,
+                ) * 1000
+            ).label("avg_ms"),
+            func.sum(celery_jobs.c.attempt).label("total_attempts"),
+        )
+        .where(celery_jobs.c.enqueued_at >= cutoff)
+        .group_by(celery_jobs.c.status)
+    )
+    rows = result.all()
+
+    counts = {r.status: r.count for r in rows}
+    total = sum(counts.values())
+    completed = counts.get("completed", 0)
+    failed = counts.get("failed", 0)
+    dead = counts.get("dead", 0)
+
+    avg_ms_row = next((r for r in rows if r.status == "completed"), None)
+    avg_ms = float(avg_ms_row.avg_ms) if avg_ms_row and avg_ms_row.avg_ms else None
+
+    # Retry rate: (total attempts - 1 per terminal job) / terminal jobs * 100
+    total_attempts = sum(
+        (r.total_attempts or 0) for r in rows if r.status in ("completed", "failed", "dead")
+    )
+    terminal_jobs = completed + failed + dead
+    retry_rate = (
+        round((total_attempts - terminal_jobs) / terminal_jobs * 100, 1)
+        if terminal_jobs > 0
+        else 0.0
+    )
+
+    return {
+        "period_days": days,
+        "total_jobs": total,
+        "completed": completed,
+        "failed": failed,
+        "dead": dead,
+        "success_rate_pct": round(completed / total * 100, 1) if total > 0 else 100.0,
+        "avg_processing_ms": round(avg_ms, 1) if avg_ms is not None else None,
+        "retry_rate_pct": retry_rate,
+    }

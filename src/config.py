@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     slack_bot_token: str
     app_base_url: str = "http://localhost:8000"
     redis_url: str = "redis://localhost:6379/0"
+    environment: str = "development"   # "development" | "staging" | "production"
+    log_level: str = "INFO"
 
     model_config = SettingsConfigDict(env_file=".env")
 

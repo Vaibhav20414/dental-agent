@@ -21,11 +21,13 @@ class JSONFormatter(logging.Formatter):
 
 
 def setup_logging() -> None:
+    from src.config import get_settings
+    level = getattr(logging, get_settings().log_level.upper(), logging.INFO)
     handler = logging.StreamHandler()
     handler.setFormatter(JSONFormatter())
     root = logging.getLogger()
     root.handlers = [handler]
-    root.setLevel(logging.INFO)
+    root.setLevel(level)
 
 
 def get_logger(name: str) -> logging.Logger:

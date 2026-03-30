@@ -125,3 +125,23 @@ processed_message_ids = Table(
     Column("message_sid", String(64), unique=True, nullable=False),
     Column("created_at", DateTime(timezone=True), default=datetime.utcnow),
 )
+
+celery_jobs = Table(
+    "celery_jobs",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),   # job_id, set at dispatch time
+    Column("task_name", String(100), nullable=False),
+    Column("lead_id", UUID(as_uuid=True), ForeignKey("leads.id"), nullable=True),
+    Column("message_sid", String(64), nullable=True),
+    # pending → running → completed  (or → failed → dead)
+    Column("status", String(20), server_default="pending", nullable=False),
+    Column("attempt", Integer, server_default="0", nullable=False),
+    Column("max_attempts", Integer, server_default="3", nullable=False),
+    Column("payload", JSONB),          # args snapshot for debugging / manual re-trigger
+    Column("error", Text),             # last exception traceback
+    Column("enqueued_at", DateTime(timezone=True), default=datetime.utcnow),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("completed_at", DateTime(timezone=True), nullable=True),
+    Index("idx_celery_jobs_lead", "lead_id"),
+    Index("idx_celery_jobs_status", "status"),
+)

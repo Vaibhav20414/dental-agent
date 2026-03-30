@@ -11,6 +11,7 @@ from src.observability.logging import setup_logging, get_logger
 from src.webhooks.twilio_webhook import router as twilio_router
 from src.webhooks.slack_webhook import router as slack_router
 from src.webhooks.metrics_webhook import router as metrics_router
+from src.webhooks.debug_webhook import router as debug_router
 from src.dashboard.router import router as dashboard_router
 
 # Initialise structured JSON logging before anything else
@@ -66,6 +67,7 @@ async def log_requests(request: Request, call_next) -> Response:
 app.include_router(twilio_router)
 app.include_router(slack_router)
 app.include_router(metrics_router)
+app.include_router(debug_router)
 app.include_router(dashboard_router)
 
 

@@ -3,17 +3,17 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
-from sqlalchemy import select, and_, update
+from fastapi import APIRouter, Depends, Header, Request, Response
+from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_db
 from src.models import clinics, leads, conversations, processed_message_ids
 from src.channels.adapter import parse_twilio_payload
-from src.channels.twilio import validate_twilio_signature, send_whatsapp_message
-from src.agent.engine import run_agent
-from src.approval.slack import send_draft_for_approval, send_escalation_alert
-from src.approval.router import should_auto_send
+from src.channels.twilio import validate_twilio_signature
+from src.rate_limit import check_rate_limit
+from src.tasks.agent import TASK_NAME, process_inbound_message
+from src.tasks.job_store import create_job
 
 router = APIRouter()
 
@@ -57,63 +57,10 @@ async def _get_conversation_turn_count(lead_id: uuid.UUID, db: AsyncSession) -> 
     return len(rows)
 
 
-async def _process_message(
-    lead_id: uuid.UUID,
-    message_body: str,
-    clinic: dict,
-    phone_number: str,
-    turn_count: int,
-    db: AsyncSession,
-) -> None:
-    """Run the agent loop and route the response based on confidence score."""
-    agent_response = await run_agent(lead_id, message_body, db)
-
-    if agent_response.should_escalate:
-        await send_escalation_alert(
-            clinic=clinic,
-            phone_number=phone_number,
-            agent_text=agent_response.text,
-            lead_id=lead_id,
-        )
-        return
-
-    auto_send, confidence = should_auto_send(
-        response_text=agent_response.text,
-        tool_calls_made=agent_response.tool_calls_made or [],
-        conversation_turn=turn_count + 1,
-    )
-
-    if auto_send:
-        # Send directly via Twilio
-        await send_whatsapp_message(
-            to=phone_number,
-            body=agent_response.text,
-            from_number=clinic["twilio_number"],
-        )
-        # Mark the latest assistant conversation row as auto_sent
-        await db.execute(
-            update(conversations)
-            .where(conversations.c.lead_id == lead_id)
-            .where(conversations.c.role == "assistant")
-            .where(conversations.c.approval_status == "pending")
-            .values(approval_status="auto_sent")
-        )
-        await db.commit()
-    else:
-        # Send to Slack for human approval
-        await send_draft_for_approval(
-            clinic=clinic,
-            phone_number=phone_number,
-            patient_message=message_body,
-            agent_draft=agent_response.text,
-            lead_id=lead_id,
-        )
-
 
 @router.post("/webhook/twilio")
 async def twilio_webhook(
     request: Request,
-    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     x_twilio_signature: str = Header(default=""),
 ):
@@ -128,6 +75,15 @@ async def twilio_webhook(
 
     msg = parse_twilio_payload(form_dict)
     message_sid = form_dict.get("MessageSid", "")
+
+    # Rate limiting — check before any DB work
+    allowed, limit_reason = await check_rate_limit(msg.phone_number)
+    if not allowed:
+        return Response(
+            content='<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+            media_type="application/xml",
+            status_code=429,
+        )
 
     # Idempotency check — deduplicate Twilio retries
     if message_sid:
@@ -163,10 +119,26 @@ async def twilio_webhook(
     lead_id = await _find_or_create_lead(clinic["id"], msg.phone_number, db)
     turn_count = await _get_conversation_turn_count(lead_id, db)
 
-    # Process in background so we return 200 within Twilio's 15s limit
-    background_tasks.add_task(
-        _process_message, lead_id, msg.body, clinic, msg.phone_number, turn_count, db
+    # Create job record BEFORE enqueuing — ensures it's visible even if worker picks
+    # it up instantly, and provides the idempotency key for the task.
+    job_id = uuid.uuid4()
+    await create_job(
+        job_id=job_id,
+        task_name=TASK_NAME,
+        lead_id=lead_id,
+        message_sid=message_sid,
+        payload={
+            "lead_id": str(lead_id),
+            "message_body": msg.body,
+            "phone_number": msg.phone_number,
+            "turn_count": turn_count,
+        },
+        db=db,
     )
+    await db.commit()
+
+    # Dispatch to Celery: durable queue, auto-retry, survives server crashes
+    process_inbound_message.delay(str(job_id), str(lead_id), msg.body, msg.phone_number, turn_count)
 
     # Return empty TwiML
     return Response(

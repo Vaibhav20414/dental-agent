@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.config import get_settings
@@ -14,6 +16,14 @@ def _init_engine():
 
 
 async def get_db():
+    _init_engine()
+    async with async_session() as session:
+        yield session
+
+
+@asynccontextmanager
+async def get_session():
+    """Async context manager for use outside FastAPI DI (e.g. Celery tasks)."""
     _init_engine()
     async with async_session() as session:
         yield session
