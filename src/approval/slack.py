@@ -8,6 +8,10 @@ import httpx
 from src.config import get_settings
 
 
+class SlackDeliveryError(Exception):
+    """Slack did not accept a message."""
+
+
 async def send_draft_for_approval(
     clinic: dict,
     phone_number: str,
@@ -195,11 +199,14 @@ async def open_edit_modal(
 # ---------------------------------------------------------------------------
 
 async def _post_to_slack(clinic: dict, blocks: list, fallback_text: str) -> None:
-    """Post a Block Kit message to the clinic's Slack channel."""
+    """Post a Block Kit message to the clinic's Slack channel.
+
+    Raises SlackDeliveryError if Slack rejects it, httpx.HTTPError if unreachable.
+    """
     # Prefer Slack API with channel_id if available, else use webhook URL
     if clinic.get("slack_channel_id"):
         async with httpx.AsyncClient() as client:
-            await client.post(
+            resp = await client.post(
                 "https://slack.com/api/chat.postMessage",
                 headers={"Authorization": f"Bearer {get_settings().slack_bot_token}"},
                 json={
@@ -208,9 +215,17 @@ async def _post_to_slack(clinic: dict, blocks: list, fallback_text: str) -> None
                     "text": fallback_text,
                 },
             )
+        if resp.status_code != 200:
+            raise SlackDeliveryError(f"HTTP {resp.status_code}")
+        # The Slack API reports errors such as a bad token as HTTP 200 with ok=false
+        data = resp.json()
+        if not data.get("ok"):
+            raise SlackDeliveryError(data.get("error", "unknown_error"))
     else:
         async with httpx.AsyncClient() as client:
-            await client.post(
+            resp = await client.post(
                 clinic["slack_webhook_url"],
                 json={"blocks": blocks, "text": fallback_text},
             )
+        if resp.status_code != 200:
+            raise SlackDeliveryError(f"HTTP {resp.status_code}")

@@ -18,7 +18,11 @@ from src.agent.state import infer_state_from_tool_call
 
 MAX_HISTORY = 20
 MAX_TOOL_ROUNDS = 5
-MODEL = "claude-sonnet-4-20250514"
+MODEL = "claude-sonnet-5-6"
+# Thinking is always on for this model and counts toward max_tokens, so leave headroom.
+# Reply length is controlled by the system prompt, not by this limit.
+MAX_TOKENS = 8000
+EFFORT = "low"
 
 
 @dataclass
@@ -132,7 +136,8 @@ async def run_agent(lead_id: uuid.UUID, incoming_message: str, db: AsyncSession)
     for _ in range(MAX_TOOL_ROUNDS):
         response = await client.messages.create(
             model=MODEL,
-            max_tokens=300,
+            max_tokens=MAX_TOKENS,
+            output_config={"effort": EFFORT},
             system=system_prompt,
             messages=messages,
             tools=ALL_TOOLS,
@@ -141,6 +146,15 @@ async def run_agent(lead_id: uuid.UUID, incoming_message: str, db: AsyncSession)
         # Extract text blocks and tool_use blocks
         text_parts = []
         tool_uses = []
+        if response.stop_reason == "refusal":
+            # Any partial content is unusable — hand off to a human
+            text_parts = [
+                f"Let me connect you with {clinic['doctor_name']}'s team directly — "
+                "they'll be able to help you with this right away."
+            ]
+            should_escalate = True
+            break
+
         for block in response.content:
             if block.type == "text":
                 text_parts.append(block.text)
@@ -151,18 +165,8 @@ async def run_agent(lead_id: uuid.UUID, incoming_message: str, db: AsyncSession)
             # No tool calls — we're done
             break
 
-        # Build assistant content for the messages array
-        assistant_content = []
-        if text_parts:
-            assistant_content.append({"type": "text", "text": "\n".join(text_parts)})
-        for tu in tool_uses:
-            assistant_content.append({
-                "type": "tool_use",
-                "id": tu.id,
-                "name": tu.name,
-                "input": tu.input,
-            })
-        messages.append({"role": "assistant", "content": assistant_content})
+        # Echo the content back unchanged — thinking blocks must be preserved
+        messages.append({"role": "assistant", "content": response.content})
 
         # Execute each tool and collect results
         tool_result_blocks = []

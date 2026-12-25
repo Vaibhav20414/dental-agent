@@ -12,6 +12,9 @@ from src.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
+# Appointment dates/times are stored as clinic wall-clock time (India, no DST)
+IST = timezone(timedelta(hours=5, minutes=30))
+
 
 def _get_sync_session() -> Session:
     """Create a synchronous SQLAlchemy session for Celery tasks."""
@@ -25,7 +28,7 @@ def _get_sync_session() -> Session:
 
 def _reminder_text(row, stage: str) -> str:
     date_str = row.appointment_date.strftime("%A, %B %d")
-    time_str = row.appointment_time.strftime("%I:%M %p").lstrip("0")
+    time_str = row.appointment_time.strftime("%I:%M %p").lstrip("0") + " IST"
     if stage == "48h":
         return f"Hi! Quick reminder — your dental consultation is on {date_str} at {time_str}. See you then!"
     elif stage == "24h":
@@ -72,9 +75,11 @@ def process_reminders() -> dict:
 
         for row in rows:
             appt_dt = datetime.combine(
-                row.appointment_date, row.appointment_time, tzinfo=timezone.utc
+                row.appointment_date, row.appointment_time, tzinfo=IST
             )
             hours_until = (appt_dt - now).total_seconds() / 3600
+            if hours_until <= 0:
+                continue  # never remind about an appointment that has passed
 
             new_stage = None
             msg = None

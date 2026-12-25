@@ -15,12 +15,18 @@ from src.observability.metrics import (
     get_funnel_metrics,
     get_revenue_metrics,
     get_daily_series,
+    get_held_replies,
 )
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 router = APIRouter()
+
+
+def _mask_phone(phone: str) -> str:
+    """Hide part of the number. Use one mask everywhere so masks can't be combined."""
+    return phone[:-5] + "XXXXX" + phone[-1] if len(phone) >= 10 else "XXXXXXXXXX"
 
 
 @router.get("/dashboard", response_class=HTMLResponse)
@@ -83,6 +89,7 @@ async def dashboard_clinic_detail(
     revenue = await get_revenue_metrics(clinic_id, db)
     funnel = await get_funnel_metrics(clinic_id, db)
     daily = await get_daily_series(clinic_id, db, days=30)
+    held = await get_held_replies(clinic_id, db)
 
     # Recent 20 leads
     leads_result = await db.execute(
@@ -100,11 +107,7 @@ async def dashboard_clinic_detail(
     recent_leads = []
     for row in leads_result.mappings().all():
         phone = row["phone_number"] or ""
-        # Mask phone: show +91 XXXXX X1234
-        if len(phone) >= 10:
-            masked = phone[:-5] + "XXXXX" + phone[-1]
-        else:
-            masked = "XXXXXXXXXX"
+        masked = _mask_phone(phone)
         recent_leads.append({
             "id": str(row["id"]),
             "phone": masked,
@@ -123,6 +126,9 @@ async def dashboard_clinic_detail(
         "funnel": funnel,
         "daily_series": daily,
         "recent_leads": recent_leads,
+        "held_replies": [
+            {"phone": _mask_phone(h["phone_number"] or ""), "held_since": h["held_since"]} for h in held
+        ],
     }
 
 
