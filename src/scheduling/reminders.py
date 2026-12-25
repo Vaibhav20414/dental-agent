@@ -100,7 +100,10 @@ async def _expire_holds(db: AsyncSession) -> None:
 
 def _reminder_text(row, stage: str) -> str:
     date_str = row.appointment_date.strftime("%A, %B %d")
-    time_str = row.appointment_time.strftime("%-I:%M %p")
+    t = row.appointment_time
+    am_pm = "AM" if t.hour < 12 else "PM"
+    hour_12 = t.hour % 12 or 12
+    time_str = f"{hour_12}:{t.minute:02d} {am_pm}"
     if stage == "48h":
         return f"Hi! Quick reminder — your dental consultation is on {date_str} at {time_str}. See you then!"
     elif stage == "24h":

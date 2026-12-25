@@ -98,7 +98,9 @@ async def find_available_slots(
     for slot in available[:3]:
         d = slot["date"]
         t = slot["time"]
-        display = f"{d.strftime('%A %B %d')} at {t.strftime('%-I:%M %p')}"
+        am_pm = "AM" if t.hour < 12 else "PM"
+        hour_12 = t.hour % 12 or 12
+        display = f"{d.strftime('%A %B %d')} at {hour_12}:{t.minute:02d} {am_pm}"
         results.append({"date": d, "time": t, "display": display})
 
     return results

@@ -19,7 +19,7 @@ Twilio WhatsApp
 POST /webhook/twilio
       │ (BackgroundTask)
       ▼
-Agent Engine (Claude claude-sonnet-4-20250514)
+Agent Engine (Claude claude-sonnet-5-6)
   ├── score_lead tool       → updates lead funnel stage
   ├── suggest_appointment   → reserves slots with 2h hold
   ├── confirm_appointment   → locks booking, cancels other holds
@@ -39,7 +39,7 @@ Background loop (every 15 min)
 ## Stack
 
 - **FastAPI** — async web framework
-- **Anthropic SDK** — Claude claude-sonnet-4-20250514 with tool-use
+- **Anthropic SDK** — Claude claude-sonnet-5-6 with tool-use
 - **PostgreSQL** — via SQLAlchemy Core (no ORM) + asyncpg
 - **Alembic** — async database migrations
 - **Twilio** — WhatsApp inbound/outbound

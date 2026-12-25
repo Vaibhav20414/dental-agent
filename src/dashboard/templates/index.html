@@ -63,6 +63,9 @@
 
     <div class="px-8 py-6 space-y-6">
 
+      <!-- Replies that never reached Slack -->
+      <div id="held-alert" role="alert" class="hidden rounded-xl border border-red-500 bg-red-950 text-red-100 px-5 py-4 text-sm"></div>
+
       <!-- KPI Cards -->
       <div id="kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div class="skeleton h-28 rounded-xl"></div>
@@ -330,6 +333,14 @@
       `;
     }
 
+    function renderHeldAlert(held) {
+      const box = document.getElementById('held-alert');
+      box.classList.toggle('hidden', held.length === 0);
+      const who = held.map(h => `${h.phone} (since ${new Date(h.held_since).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })})`).join(', ');
+      box.textContent = held.length === 0 ? '' :
+        `${held.length} patient${held.length === 1 ? ' is' : 's are'} waiting for a reply. Slack could not be reached, so nothing was sent. Check the Slack settings and reply to: ${who}.`;
+    }
+
     // --- Data loading ---
     async function loadClinicData(clinicId) {
       if (!clinicId) return;
@@ -347,6 +358,7 @@
         const detail = await detailRes.json();
         const funnelData = await funnelRes.json();
 
+        renderHeldAlert(detail.held_replies || []);
         renderKPIs(detail);
         renderLineChart(detail.daily_series || []);
         renderFunnelChart(funnelData.stages || []);

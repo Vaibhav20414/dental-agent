@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models import leads, appointments, conversation_events, celery_jobs
+from src.models import leads, appointments, conversations, conversation_events, celery_jobs
 
 
 async def get_funnel_metrics(clinic_id: uuid.UUID, db: AsyncSession) -> dict:
@@ -82,6 +82,28 @@ async def get_revenue_metrics(clinic_id: uuid.UUID, db: AsyncSession) -> dict:
     }
 
 
+async def get_held_replies(clinic_id: uuid.UUID, db: AsyncSession) -> list[dict]:
+    """Leads whose newest reply is held because Slack never received it."""
+    latest = (
+        select(leads.c.phone_number, conversations.c.approval_status, conversations.c.created_at)
+        .join(conversations, conversations.c.lead_id == leads.c.id)
+        .where(and_(leads.c.clinic_id == clinic_id, conversations.c.role == "assistant"))
+        .distinct(leads.c.id)
+        .order_by(leads.c.id, conversations.c.created_at.desc())
+        .subquery()
+    )
+    result = await db.execute(
+        select(latest.c.phone_number, latest.c.created_at)
+        .where(latest.c.approval_status == "held")
+        .order_by(latest.c.created_at)
+    )
+    return [{"phone_number": r.phone_number, "held_since": r.created_at.isoformat()} for r in result.all()]
+
+
+# Days are counted in clinic local time (India, no DST)
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 async def get_daily_series(
     clinic_id: uuid.UUID, db: AsyncSession, days: int = 30
 ) -> list[dict]:
@@ -90,7 +112,7 @@ async def get_daily_series(
 
     leads_result = await db.execute(
         select(
-            func.date_trunc("day", leads.c.created_at).label("day"),
+            func.date_trunc("day", func.timezone("Asia/Kolkata", leads.c.created_at)).label("day"),
             func.count(leads.c.id).label("leads_count"),
         )
         .where(
@@ -99,14 +121,14 @@ async def get_daily_series(
                 leads.c.created_at >= cutoff,
             )
         )
-        .group_by(func.date_trunc("day", leads.c.created_at))
-        .order_by(func.date_trunc("day", leads.c.created_at))
+        .group_by("day")
+        .order_by("day")
     )
     leads_rows = {str(row.day.date()): row.leads_count for row in leads_result.all()}
 
     appts_result = await db.execute(
         select(
-            func.date_trunc("day", appointments.c.confirmed_at).label("day"),
+            func.date_trunc("day", func.timezone("Asia/Kolkata", appointments.c.confirmed_at)).label("day"),
             func.count(appointments.c.id).label("appts_count"),
         )
         .where(
@@ -117,15 +139,15 @@ async def get_daily_series(
                 appointments.c.confirmed_at.isnot(None),
             )
         )
-        .group_by(func.date_trunc("day", appointments.c.confirmed_at))
-        .order_by(func.date_trunc("day", appointments.c.confirmed_at))
+        .group_by("day")
+        .order_by("day")
     )
     appts_rows = {str(row.day.date()): row.appts_count for row in appts_result.all()}
 
     # Build a series for every day in the range
     series = []
     for i in range(days):
-        day = (datetime.now(timezone.utc) - timedelta(days=days - 1 - i)).date()
+        day = (datetime.now(IST) - timedelta(days=days - 1 - i)).date()
         day_str = str(day)
         series.append({
             "date": day_str,

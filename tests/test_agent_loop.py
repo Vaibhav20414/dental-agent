@@ -155,3 +155,53 @@ class TestAgentLoop:
 
         assert response.should_escalate is True
         assert "escalate" in response.tool_calls_made
+
+    @pytest.mark.asyncio
+    @patch("src.agent.engine.get_settings", side_effect=lambda: _mock_settings())
+    @patch("src.agent.engine.anthropic.AsyncAnthropic")
+    async def test_refusal_escalates_with_handoff_text(self, mock_anthropic_cls, _mock_get_settings):
+        """A model refusal has no usable text, so hand off to a human."""
+        clinic = _make_clinic_row()
+        lead = _make_lead_row(clinic["id"])
+        lead_result, clinic_result, history_result = MagicMock(), MagicMock(), MagicMock()
+        lead_result.mappings.return_value.one.return_value = lead
+        clinic_result.mappings.return_value.one.return_value = clinic
+        history_result.mappings.return_value.all.return_value = []
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[lead_result, clinic_result, history_result] + [None] * 10)
+
+        refusal = MagicMock(content=[], stop_reason="refusal")
+        mock_anthropic_cls.return_value.messages.create = AsyncMock(return_value=refusal)
+
+        response = await run_agent(lead["id"], "hello", db)
+
+        assert response.should_escalate is True
+        assert "Dr. Mehta" in response.text
+
+    @pytest.mark.asyncio
+    @patch("src.agent.engine.get_settings", side_effect=lambda: _mock_settings())
+    @patch("src.agent.engine.anthropic.AsyncAnthropic")
+    @patch("src.agent.engine.execute_tool", new_callable=AsyncMock)
+    async def test_thinking_blocks_replayed_in_tool_loop(self, mock_execute, mock_anthropic_cls, _mock_get_settings):
+        """Thinking blocks must go back to the API unchanged alongside tool_use."""
+        clinic = _make_clinic_row()
+        lead = _make_lead_row(clinic["id"], state="NEED_ID")
+        lead_result, clinic_result, history_result = MagicMock(), MagicMock(), MagicMock()
+        lead_result.mappings.return_value.one.return_value = lead
+        clinic_result.mappings.return_value.one.return_value = clinic
+        history_result.mappings.return_value.all.return_value = []
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[lead_result, clinic_result, history_result] + [None] * 10)
+        mock_execute.return_value = {"status": "ok"}
+
+        thinking = MagicMock(type="thinking", thinking="", signature="sig")
+        tool_response = _mock_tool_response("score_lead", {})
+        tool_response.content.insert(0, thinking)
+        create = AsyncMock(side_effect=[tool_response, _mock_text_response("Done")])
+        mock_anthropic_cls.return_value.messages.create = create
+
+        await run_agent(lead["id"], "I need an implant", db)
+
+        sent = create.call_args_list[1].kwargs["messages"]
+        assistant = next(m for m in sent if m["role"] == "assistant")
+        assert assistant["content"][0] is thinking

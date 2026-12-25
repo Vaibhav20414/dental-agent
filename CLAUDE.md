@@ -65,19 +65,19 @@ alembic/versions/
 
 ## Database schema (SQLAlchemy Core, UUID PKs)
 
-**`clinics`** — one row per tenant. Key fields: `twilio_number`, `slack_webhook_url`, `slack_channel_id`, `available_slots` (JSONB `{"monday": ["09:00", ...], ...}`).
+`clinics` — one row per tenant. Key fields: `twilio_number`, `slack_webhook_url`, `slack_channel_id`, `available_slots` (JSONB `{"monday": ["09:00", ...], ...}`).
 
-**`leads`** — unique on `(clinic_id, phone_number)`. Tracks `procedure_interest`, `has_insurance`, `urgency`, `funnel_stage` (inquiry→qualified→appointment_suggested→booked→reminded→showed_up→no_show→cancelled), `conversation_state`.
+`leads` — unique on `(clinic_id, phone_number)`. Tracks `procedure_interest`, `has_insurance`, `urgency`, `funnel_stage` (inquiry→qualified→appointment_suggested→booked→reminded→showed_up→no_show→cancelled), `conversation_state`.
 
-**`conversations`** — full message + tool call history. Fields: `role`, `content`, `tool_calls` (JSONB), `tool_results` (JSONB), `approval_status` (pending/approved/edited/rejected/auto_sent), `approved_content`, `confidence_score`. Index on `(lead_id, created_at)`.
+`conversations` — full message + tool call history. Fields: `role`, `content`, `tool_calls` (JSONB), `tool_results` (JSONB), `approval_status` (pending/approved/edited/rejected/auto_sent), `approved_content`, `confidence_score`. Index on `(lead_id, created_at)`.
 
-**`appointments`** — `status` (suggested/confirmed/cancelled), `hold_expires_at` (now+2h on suggest), `reminder_stage` (0–3). Index on `(clinic_id, appointment_date, status)`.
+`appointments` — `status` (suggested/confirmed/cancelled), `hold_expires_at` (now+2h on suggest), `reminder_stage` (0–3). Index on `(clinic_id, appointment_date, status)`.
 
-**`conversation_events`** — analytics log: `event_type`, `revenue_attributed_inr`, `response_time_ms`, `hour_of_day`, `day_of_week`.
+`conversation_events` — analytics log: `event_type`, `revenue_attributed_inr`, `response_time_ms`, `hour_of_day`, `day_of_week`.
 
-**`processed_message_ids`** — Twilio `MessageSid` dedup table (webhook-level idempotency).
+`processed_message_ids` — Twilio `MessageSid` dedup table (webhook-level idempotency).
 
-**`celery_jobs`** — one row per dispatched task. `status`: pending→running→completed (or →failed→dead). `payload` stores original args for re-trigger. `attempt` increments on each retry. Index on `(lead_id)` and `(status)`. Migration: `003_celery_jobs.py`.
+`celery_jobs` — one row per dispatched task. `status`: pending→running→completed (or →failed→dead). `payload` stores original args for re-trigger. `attempt` increments on each retry. Index on `(lead_id)` and `(status)`. Migration: `003_celery_jobs.py`.
 
 ## Agent loop (`src/agent/engine.py`)
 
@@ -85,7 +85,7 @@ alembic/versions/
 
 1. Load lead + clinic, reconstruct last 20 messages (preserving tool_use/tool_result blocks)
 2. Inject clinic vars into system prompt; save user message + log `message_received`
-3. Loop ≤5 rounds: call Claude (`claude-sonnet-4-20250514`) → execute tool calls → advance FSM via `infer_state_from_tool_call()` → break if no tools
+3. Loop ≤5 rounds: call Claude (`claude-sonnet-5-6`) → execute tool calls → advance FSM via `infer_state_from_tool_call()` → break if no tools
 4. Save assistant message + tool payloads; log `message_sent` with response time
 5. Return `AgentResponse(text, lead_id, should_escalate, tool_calls_made, confidence_score)`
 
@@ -107,10 +107,10 @@ State stored on `leads.conversation_state`. Advances automatically via tool call
 
 ## Tools (`src/agent/tools.py`)
 
-- **`score_lead`** — updates lead fields + sets `funnel_stage=qualified`. Does NOT change state. Call at NEED_ID (with `has_insurance=null`) and again after INSURANCE_CHECK.
-- **`suggest_appointment`** — calls `find_available_slots()`, creates ≤3 rows with `status=suggested` + 2h hold. Returns `[{slot_id, date, time, display}]`.
-- **`confirm_appointment`** — `SELECT FOR UPDATE` row-lock, sets slot to confirmed, cancels other holds, sets `funnel_stage=booked`.
-- **`escalate`** — sets `conversation_state=ESCALATE`, logs event.
+- `score_lead` — updates lead fields + sets `funnel_stage=qualified`. Does NOT change state. Call at NEED_ID (with `has_insurance=null`) and again after INSURANCE_CHECK.
+- `suggest_appointment` — calls `find_available_slots()`, creates ≤3 rows with `status=suggested` + 2h hold. Returns `[{slot_id, date, time, display}]`.
+- `confirm_appointment` — `SELECT FOR UPDATE` row-lock, sets slot to confirmed, cancels other holds, sets `funnel_stage=booked`.
+- `escalate` — sets `conversation_state=ESCALATE`, logs event.
 
 ## Approval routing (`src/approval/router.py`)
 
@@ -121,7 +121,7 @@ State stored on `leads.conversation_state`. Advances automatically via tool call
 | escalate tool called | False, 0.0 |
 | ₹ price in response | False, 0.3 |
 | first turn | False, 0.7 |
-| response > 300 chars | False, 0.6 |
+| response &gt; 300 chars | False, 0.6 |
 | confirm_appointment called | True, 0.95 |
 | suggest_appointment called | True, 0.90 |
 | default | True, 0.85 |
